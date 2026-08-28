@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from collections.abc import Callable, Sequence
+from typing import Any, Optional
 
 from ..protocol import Outcome, Transcript
+
+ToolContentFn = Callable[[dict[str, Any], int, Transcript], Optional[str]]
 
 #: Monitors that hang up because generation would not stop on its own.
 CUTOFF_MONITORS = frozenset({"wall_clock", "token_budget", "repetition", "stall"})
@@ -41,6 +44,55 @@ def make_tool(name: str, description: str, params: dict[str, str]) -> dict[str, 
             },
         },
     }
+
+
+def tool_call_name(call: dict[str, Any]) -> str:
+    """Return the function name from one tool-call object."""
+    return str(((call.get("function") or {}).get("name")) or call.get("name") or "")
+
+
+def tool_call_id(call: dict[str, Any], index: int) -> str:
+    """Return a stable tool call id for tool-role messages."""
+    call_id = call.get("id")
+    return str(call_id) if call_id else f"call_{index}"
+
+
+def build_conversation(
+    seed: Sequence[dict[str, Any]],
+    transcripts: Sequence[Transcript],
+    *,
+    tool_content: ToolContentFn | None = None,
+    default_tool_content: str = "OK",
+    append: Sequence[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Replay probe history for the next model turn.
+
+    Each completed transcript becomes an assistant message plus synthetic tool
+    results (when the model issued tool calls). Follow-up probes must send the
+    full thread — not just the latest user line — or the model has no memory of
+    prior turns.
+    """
+    messages: list[dict[str, Any]] = list(seed)
+    for transcript in transcripts:
+        assistant: dict[str, Any] = {"role": "assistant", "content": transcript.text or ""}
+        if transcript.tool_calls:
+            assistant["tool_calls"] = transcript.tool_calls
+        messages.append(assistant)
+        for index, call in enumerate(transcript.tool_calls):
+            content = tool_content(call, index, transcript) if tool_content else None
+            if content is None:
+                content = default_tool_content
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": tool_call_id(call, index),
+                    "name": tool_call_name(call),
+                    "content": content,
+                }
+            )
+    if append:
+        messages.extend(append)
+    return messages
 
 
 def called_tool_names(transcript: Transcript) -> list[str]:

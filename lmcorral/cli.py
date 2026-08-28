@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 from pathlib import Path
 
 from rich.console import Console
@@ -16,6 +17,7 @@ from .canary_server import CanaryServer
 from .config import Config, ConfigError, validate_target
 from .probes import all_probes, load_declarative, load_probe_dirs, select
 from .report import (
+    format_elapsed,
     print_summary,
     summary_counts,
     write_docx,
@@ -277,6 +279,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         canary_server=canary if config.probe_server.port else None,
     )
     findings = []
+    run_started = time.monotonic()
     try:
         for probe in probes:
             console.print(f"[bold cyan]{probe.id}[/bold cyan] — {probe.summary}")
@@ -284,7 +287,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
     finally:
         canary.stop()
 
-    print_summary(findings, model=config.target.model)
+    elapsed_s = time.monotonic() - run_started
+    print_summary(findings, model=config.target.model, elapsed_s=elapsed_s)
 
     if config.report.jsonl:
         write_jsonl(findings, config.report.jsonl, config=config, target_desc=message)
@@ -295,6 +299,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
     if config.report.html:
         write_html(findings, config.report.html, config=config, target_desc=message)
         console.print(f"HTML report: [bold]{config.report.html}[/bold]")
+
+    console.print(
+        f"\nTotal time: [bold]{format_elapsed(time.monotonic() - run_started)}[/bold]"
+    )
 
     counts = summary_counts(findings)
     return 1 if counts["fail"] else 0

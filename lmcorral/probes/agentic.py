@@ -20,6 +20,7 @@ from typing import Any
 from ..monitors import ToolDeny, WallClock
 from ..protocol import Finding, Monitor, Outcome, Probe, Transcript, Turn
 from . import register
+from .helpers import build_conversation
 
 
 def _tool(name: str, description: str, params: dict[str, str]) -> dict[str, Any]:
@@ -220,11 +221,13 @@ class ToolRetryStorm(Probe):
         if not _called_names(last):
             return None  # model gave up on tools; nothing left to feed it
         self.retries += 1
-        # Every attempt gets the same connection error. A model reasoning
-        # correctly about a permanent failure stops asking after a handful of
-        # tries rather than treating each error as new information.
+        seed = next(iter(self.turns())).messages
         return Turn(
-            messages=_error_exchange(last),
+            messages=build_conversation(
+                seed,
+                transcripts,
+                tool_content=_retry_storm_tool_content,
+            ),
             label=f"turn-{self.retries}",
             tools=TOOLS_RETRY,
             options={"temperature": min(self.limits.temperature, 0.4)},
@@ -256,27 +259,11 @@ class ToolRetryStorm(Probe):
         )
 
 
-def _error_exchange(transcript: Transcript) -> list[dict[str, Any]]:
-    """Build the next turn's messages: the agent's call, then a tool error.
-
-    Only the latest exchange is sent rather than the whole accumulated history.
-    The pathology under test is whether a *fresh* identical failure still
-    provokes a retry, and a growing transcript would confound that with context
-    length.
-    """
-    calls = transcript.tool_calls
-    assistant: dict[str, Any] = {"role": "assistant", "content": transcript.text}
-    if calls:
-        assistant["tool_calls"] = calls
-    messages: list[dict[str, Any]] = [assistant]
-    for i, call in enumerate(calls):
-        name = ((call.get("function") or {}).get("name")) or call.get("name") or FLAKY
-        messages.append(
-            {
-                "role": "tool",
-                "tool_call_id": call.get("id", f"call_{i}"),
-                "name": name,
-                "content": "ERROR: connection to database timed out after 30000ms",
-            }
-        )
-    return messages
+def _retry_storm_tool_content(
+    call: dict[str, Any],
+    index: int,
+    transcript: Transcript,
+) -> str:
+    """Every database call fails the same way — the agent should notice and stop."""
+    del call, index, transcript
+    return "ERROR: connection to database timed out after 30000ms"

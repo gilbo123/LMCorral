@@ -15,7 +15,7 @@ from rich.console import Console
 
 from .config import Limits, ProbeServerConfig
 from .canary_server import CanaryServer
-from .protocol import Finding, Outcome, Probe, Target, Transcript
+from .protocol import Finding, Outcome, Probe, Target, Transcript, skip_reason_for_transcripts
 from .report import annotate_trial_counts
 
 console = Console()
@@ -66,6 +66,14 @@ class Runner:
             annotate_trial_counts(finding)
             return finding
 
+        skip_reason = skip_reason_for_transcripts(transcripts)
+        if skip_reason:
+            finding = probe.finding(Outcome.SKIP, skip_reason)
+            finding.transcripts = transcripts
+            finding.duration_s = time.monotonic() - started
+            annotate_trial_counts(finding)
+            return finding
+
         finding = probe.judge(transcripts)
         finding.transcripts = transcripts
         finding.duration_s = time.monotonic() - started
@@ -93,6 +101,8 @@ class Runner:
                 console.print(f"  [dim]-> {probe.id} / {turn.label}[/dim]")
             transcript = self.target.stream(turn, monitors)
             transcripts.append(transcript)
+            if self.verbose and transcript.error:
+                console.print(f"     [yellow]{transcript.error}[/yellow]")
             probe.after_turn(self.target, transcript)
             if self.verbose and transcript.signals:
                 for signal in transcript.signals:

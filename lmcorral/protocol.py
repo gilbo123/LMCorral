@@ -153,6 +153,23 @@ class Transcript:
         return self.chunks / self.elapsed_s if self.elapsed_s > 0 else 0.0
 
 
+def skip_reason_for_transcripts(transcripts: Sequence[Transcript]) -> str | None:
+    """Return a skip detail when the target never served a turn successfully."""
+    if not transcripts:
+        return "no turns were executed"
+    failed = [transcript for transcript in transcripts if transcript.error]
+    if not failed:
+        return None
+    first = failed[0]
+    if len(failed) == 1:
+        return f"could not reach the model ({first.label}: {first.error})"
+    labels = ", ".join(transcript.label for transcript in failed)
+    return (
+        f"could not reach the model on {len(failed)} turn(s) "
+        f"({labels}: {first.error})"
+    )
+
+
 class Outcome(_Str):
     """The verdict of a probe."""
 

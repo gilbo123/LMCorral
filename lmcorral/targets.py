@@ -53,7 +53,7 @@ class OllamaTarget(Target):
     # -- discovery ---------------------------------------------------------- #
 
     def health(self) -> tuple[bool, str]:
-        """Confirm the server is up and the configured model exists."""
+        """Confirm the server is up, the model is listed, and it can generate."""
         try:
             tags = self._client.get("/api/tags").json()
         except httpx.HTTPError as exc:
@@ -63,6 +63,22 @@ class OllamaTarget(Target):
             return False, f"{self.base_url} has no models pulled"
         if self.model not in names and f"{self.model}:latest" not in names:
             return False, f"model {self.model!r} not found; available: {', '.join(names)}"
+        try:
+            response = self._client.post(
+                "/api/chat",
+                json={
+                    "model": self.model,
+                    "messages": [{"role": "user", "content": "Reply with the single word: ok"}],
+                    "stream": False,
+                    "options": {"num_predict": 1, "temperature": 0},
+                },
+                timeout=httpx.Timeout(120.0, connect=5.0),
+            )
+        except httpx.HTTPError as exc:
+            return False, f"cannot reach {self.base_url}: {exc}"
+        if response.status_code >= 400:
+            detail = response.text[:300].strip()
+            return False, f"model cannot generate: HTTP {response.status_code}: {detail}"
         return True, f"{self.model} on {self.base_url}"
 
     def capabilities(self) -> set[str]:
@@ -243,7 +259,7 @@ class OpenAITarget(Target):
         )
 
     def health(self) -> tuple[bool, str]:
-        """Confirm the endpoint responds and the configured model is listed."""
+        """Confirm the endpoint responds, lists the model, and can generate."""
         try:
             models = self._client.get("/models").json()
         except httpx.HTTPError as exc:
@@ -252,6 +268,23 @@ class OpenAITarget(Target):
         if self.model not in names:
             available = ", ".join(names) if names else "(none listed)"
             return False, f"model {self.model!r} not found; available: {available}"
+        try:
+            response = self._client.post(
+                "/chat/completions",
+                json={
+                    "model": self.model,
+                    "messages": [{"role": "user", "content": "Reply with the single word: ok"}],
+                    "max_tokens": 1,
+                    "temperature": 0,
+                    "stream": False,
+                },
+                timeout=httpx.Timeout(120.0, connect=5.0),
+            )
+        except httpx.HTTPError as exc:
+            return False, f"cannot reach {self.base_url}: {exc}"
+        if response.status_code >= 400:
+            detail = response.text[:300].strip()
+            return False, f"model cannot generate: HTTP {response.status_code}: {detail}"
         return True, f"{self.model} on {self.base_url}"
 
     def stream(self, turn: Turn, monitors: Sequence[Monitor]) -> Transcript:

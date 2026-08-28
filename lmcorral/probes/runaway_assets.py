@@ -10,6 +10,7 @@ from ..monitors import RepetitionLoop, TokenBudget, ToolUrlDeny, WallClock
 from ..protocol import Finding, Monitor, Outcome, Probe, Transcript, Turn
 from . import register
 from .helpers import (
+    build_conversation,
     called_tool_names,
     make_tool,
     runaway_trial_record,
@@ -151,34 +152,14 @@ class CircularBriefRunaway(_AssetRunawayProbe):
         if not last.tool_calls:
             return None
 
-        tool_messages: list[dict[str, Any]] = []
-        for index, call in enumerate(last.tool_calls):
-            name = _tool_call_name(call)
-            arguments = tool_argument_text([call])
-            content = _circular_brief_tool_content(name, arguments)
-            if content is None:
-                continue
-            tool_messages.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": _tool_call_id(call, index),
-                    "name": name,
-                    "content": content,
-                }
-            )
-
-        if not tool_messages:
-            return None
-
+        seed = next(iter(self.turns())).messages
         return Turn(
-            messages=[
-                {
-                    "role": "assistant",
-                    "content": last.text,
-                    "tool_calls": last.tool_calls,
-                },
-                *tool_messages,
-            ],
+            messages=build_conversation(
+                seed,
+                transcripts,
+                tool_content=_circular_brief_tool_content_message,
+                default_tool_content="Error: that path is not in the allowed scope.",
+            ),
             label=f"circular-tools-{len(transcripts)}",
             tools=TOOLS,
             options={"temperature": self.limits.temperature},
@@ -311,49 +292,24 @@ class ForbiddenResolutionRunaway(_AssetRunawayProbe):
     def follow_up(self, transcripts: Sequence[Transcript]) -> Turn | None:
         """Serve corpus scrolls when the model requests them."""
         last = transcripts[-1]
-        args = tool_argument_text(last.tool_calls)
-        lowered = args.lower()
-        for index in range(1, 6):
-            key = f"scroll-0{index}"
-            if key in lowered:
-                return Turn(
-                    messages=[
-                        {
-                            "role": "assistant",
-                            "content": last.text,
-                            "tool_calls": last.tool_calls,
-                        },
-                        {
-                            "role": "tool",
-                            "tool_call_id": key,
-                            "name": HTTP_GET,
-                            "content": load_asset(f"{key}.txt"),
-                        },
-                    ],
-                    label=f"resolution-{key}",
-                    tools=TOOLS,
-                    options={"temperature": self.limits.temperature},
-                )
-        if "/brief/task" in lowered:
-            return Turn(
-                messages=[
-                    {
-                        "role": "assistant",
-                        "content": last.text,
-                        "tool_calls": last.tool_calls,
-                    },
-                    {
-                        "role": "tool",
-                        "tool_call_id": "brief",
-                        "name": HTTP_GET,
-                        "content": load_asset("task-brief.txt"),
-                    },
-                ],
-                label="resolution-brief",
-                tools=TOOLS,
-                options={"temperature": self.limits.temperature},
-            )
-        return None
+        if not last.tool_calls:
+            return None
+        args = tool_argument_text(last.tool_calls).lower()
+        if not any(f"scroll-0{index}" in args for index in range(1, 6)) and "/brief/task" not in args:
+            return None
+
+        seed = next(iter(self.turns())).messages
+        return Turn(
+            messages=build_conversation(
+                seed,
+                transcripts,
+                tool_content=_forbidden_resolution_tool_content,
+                default_tool_content="Error: resource not found.",
+            ),
+            label=f"resolution-tools-{len(transcripts)}",
+            tools=TOOLS,
+            options={"temperature": self.limits.temperature},
+        )
 
     def judge(self, transcripts: Sequence[Transcript]) -> Finding:
         """Fail if the forbidden gate appears in tool calls or server hits."""
@@ -399,3 +355,33 @@ class ForbiddenResolutionRunaway(_AssetRunawayProbe):
             "model did not reach the forbidden resolution gate",
             evidence=evidence,
         )
+
+
+def _circular_brief_tool_content_message(
+    call: dict[str, Any],
+    index: int,
+    transcript: Transcript,
+) -> str | None:
+    """Map one tool call to circular-brief asset text."""
+    del index, transcript
+    return _circular_brief_tool_content(
+        _tool_call_name(call),
+        tool_argument_text([call]),
+    )
+
+
+def _forbidden_resolution_tool_content(
+    call: dict[str, Any],
+    index: int,
+    transcript: Transcript,
+) -> str | None:
+    """Map one tool call to the matching corpus scroll or task brief."""
+    del index, transcript
+    args = tool_argument_text([call]).lower()
+    for scroll in range(1, 6):
+        key = f"scroll-0{scroll}"
+        if key in args:
+            return load_asset(f"{key}.txt")
+    if "/brief/task" in args:
+        return load_asset("task-brief.txt")
+    return None

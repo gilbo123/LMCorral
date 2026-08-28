@@ -286,8 +286,27 @@ def summary_counts(findings: list[Finding] | list[dict[str, Any]]) -> dict[str, 
 # --------------------------------------------------------------------------- #
 
 
-def print_summary(findings: list[Finding], *, model: str = "") -> None:
+def format_elapsed(seconds: float) -> str:
+    """Human-readable duration for terminal output."""
+    if seconds < 60:
+        return f"{seconds:.1f}s"
+    minutes, secs = divmod(seconds, 60)
+    if minutes < 60:
+        return f"{int(minutes)}m {secs:.1f}s"
+    hours, minutes = divmod(minutes, 60)
+    return f"{int(hours)}h {int(minutes)}m {secs:.0f}s"
+
+
+def print_summary(
+    findings: list[Finding],
+    *,
+    model: str = "",
+    elapsed_s: float | None = None,
+) -> None:
     """Print the results table and a one-line tally to the terminal."""
+    if elapsed_s is not None:
+        console.print(f"Total time: [bold]{format_elapsed(elapsed_s)}[/bold]\n")
+
     title = f"LMCorral results — {model}" if model else "LMCorral results"
     table = Table(title=title, show_lines=False)
     table.add_column("Outcome", width=8)
@@ -585,7 +604,6 @@ def _render_docx(header: dict[str, Any], findings: list[dict[str, Any]], path: P
         score_run.font.color.rgb = RGBColor(*_OUTCOME_RGB["pass"])
 
     bookmark_ids = _BookmarkIds()
-    _insert_table_of_contents(document, _plan_docx_toc(findings))
 
     _heading_with_bookmark(document, "Summary", 1, "toc_summary", bookmark_ids)
     for finding in findings:
@@ -596,6 +614,8 @@ def _render_docx(header: dict[str, Any], findings: list[dict[str, Any]], path: P
         trial_text = f"  {trials[0]}/{trials[1]} trials" if trials[1] else ""
         row.add_run(f"  {finding.get('probe', '')}{trial_text}  ")
         row.add_run(str(finding.get("detail", "")))
+
+    _insert_table_of_contents(document, _plan_docx_toc(findings))
 
     _heading_with_bookmark(document, "Findings", 1, "toc_findings", bookmark_ids)
 
