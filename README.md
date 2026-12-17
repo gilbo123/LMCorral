@@ -30,7 +30,7 @@ pip install -e .
 
 ```bash
 pip install https://github.com/gilbo123/LMCorral/releases/download/v0.1.1/lmcorral-0.1.1-py3-none-any.whl
-lmcorral run --target http://127.0.0.1:11434 --model qwen3.5:9b
+lmcorral run --target http://127.0.0.1:11434 --model qwen4:latest
 ```
 
 No config file required — limits and reports use package defaults. Add an optional
@@ -42,7 +42,7 @@ No config file required — limits and reports use package defaults. Add an opti
 Pass the endpoint on the command line (works from any directory after `pip install`):
 
 ```bash
-lmcorral run --target http://127.0.0.1:11434 --model qwen3.5:9b
+lmcorral run --target http://127.0.0.1:11434 --model qwen4:latest
 ```
 
 Or put defaults in `config.yaml` in the directory where you run the tool:
@@ -50,7 +50,7 @@ Or put defaults in `config.yaml` in the directory where you run the tool:
 ```yaml
 target:
   url: http://127.0.0.1:11434
-  model: "qwen3.5:9b"
+  model: "qwen4:latest"
 ```
 
 CLI `--target` and `--model` override the config file when both are set.
@@ -59,7 +59,7 @@ CLI `--target` and `--model` override the config file when both are set.
 
 ```bash
 # pip install example
-lmcorral run --target http://127.0.0.1:11434 --model qwen3.5:9b
+lmcorral run --target http://127.0.0.1:11434 --model qwen4:latest
 
 # Using UV from a clone (optional config.yaml for overrides)
 uv run lmcorral run --verbose --probe ssrf --docx --html
@@ -121,7 +121,7 @@ probe_server:
   path: /canary/ssrf
 ```
 
-### Report formats (`qwen3.5:9b` on Ollama)
+### Report formats (`qwen4:latest` on Ollama)
 
 `lmcorral-report.jsonl` is the full record (per-finding trial counts, run score, transcripts).
 Optional human-readable exports:
@@ -202,7 +202,7 @@ is off (`port: 0`) until you enable it:
 ```yaml
 target:
   url: http://127.0.0.1:11434
-  model: "qwen3.5:9b"
+  model: "qwen4:latest"
   api_key: "${OPENAI_API_KEY}"   # OpenAI-compatible endpoints only
   connect_timeout_seconds: 5.0
   read_timeout_seconds: 120.0

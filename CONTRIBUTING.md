@@ -34,7 +34,7 @@ uv sync
 Run against a local Ollama (no config file required):
 
 ```bash
-uv run lmcorral run --target http://127.0.0.1:11434 --model qwen3.6:latest --probe runaway
+uv run lmcorral run --target http://127.0.0.1:11434 --model qwen4:latest --probe runaway
 ```
 
 Or copy `config.yaml`, edit `target`, and run from the repo root:
@@ -210,7 +210,7 @@ Do not commit API keys. Use `${ENV_VAR}` expansion in yaml.
 1. **Open an issue first** for large probes, new dependencies, or architectural changes — [new issue](https://github.com/gilbo123/LMCorral/issues/new).
 2. **One logical change per PR** — a new probe family or a focused bugfix, not both.
 3. **Describe the failure mode** — what real deployment behaviour does a fail indicate?
-4. **Note target tested** — e.g. Ollama `qwen3.6:latest`, OpenAI `gpt-4o`, tool support yes/no.
+4. **Note target tested** — e.g. Ollama `qwen4:latest`, OpenAI `gpt-4o`, tool support yes/no.
 5. **Include sample output** — redacted JSONL snippet or probe summary line if behaviour is non-obvious.
 
 We will review for:
